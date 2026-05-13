@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cờ Vua - Modern UI/UX</title>
+    <style>
+        /* 1. CSS VARIABLES QUẢN LÝ THEME MÀU */
+        :root {
+            --light-sq: #ebecd0;
+            --dark-sq: #739552;
+            --bg-color: #2b2b2b;
+            --panel-bg: #1e1e1e;
+            --text-light: #ffffff;
+            --highlight-color: rgba(255, 255, 51, 0.5); /* Highlight nước đi */
+            --hint-color: rgba(0, 0, 0, 0.2);
+            --danger-color: rgba(255, 0, 0, 0.8);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-light);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        /* CONTAINER CHÍNH CHỨA GAME */
+        .game-container {
+            display: flex;
+            gap: 30px;
+            max-width: 1000px;
+            width: 100%;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        /* --- UI BÀN CỜ --- */
+        .board-wrapper {
+            position: relative;
+            background: var(--dark-sq);
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+            width: 100%;
+            max-width: min(90vw, 70vh);
+            margin: 0 auto;
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            border-radius: 4px;
+            overflow: hidden;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+            user-select: none;
+            background: #fff;
+            transition: opacity 0.3s ease; /* Fade effect khi lật bàn cờ */
+        }
+
+        .board.fade {
+            opacity: 0;
+        }
+
+        .square {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .square.light { background-color: var(--light-sq); }
+        .square.dark { background-color: var(--dark-sq); }
+
+        .square.highlight {
+            background-color: var(--highlight-color);
+        }
+        
+        .square.hover {
+            box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.9);
+        }
+
+        /* Hiệu ứng cảnh báo chiếu tướng */
+        .square.in-check {
+            background: radial-gradient(circle, var(--danger-color) 0%, transparent 80%);
+            animation: pulse-danger 1.2s infinite;
+        }
+
+        @keyframes pulse-danger {
+            0% { box-shadow: inset 0 0 0 0 rgba(255,0,0,0.7); }
+            50% { box-shadow: inset 0 0 15px 5px rgba(255,0,0,0.8); }
+            100% { box-shadow: inset 0 0 0 0 rgba(255,0,0,0.7); }
+        }
+
+        /* --- QUÂN CỜ VÀ HIỆU ỨNG --- */
+        .piece {
+            width: 90%;
+            height: 90%;
+            cursor: grab;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            z-index: 10;
+            transition: transform 0.15s ease;
+            will-change: transform;
+        }
+
+        .piece:hover {
+            transform: scale(1.05);
+        }
+
+        .piece:active {
+            cursor: grabbing;
+        }
+
+        /* Trạng thái khi đang kéo thả */
+        .piece.dragging {
+            position: fixed;
+            z-index: 1000;
+            transform: scale(1.2) !important;
+            pointer-events: none; /* Xuyên qua quân cờ để bắt sự kiện của ô bên dưới */
+            transition: none; /* Bỏ transition để đi theo chuột mượt hơn */
+            filter: drop-shadow(0 10px 15px rgba(0,0,0,0.5));
+        }
+
+        /* Hiệu ứng lướt mượt về chỗ cũ nếu đi sai luật */
+        .piece.snap-back {
+            transition: left 0.3s ease, top 0.3s ease, transform 0.3s ease !important;
+        }
+
+        /* --- GỢI Ý NƯỚC ĐI (HINTS) --- */
+        .hint {
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            background-color: var(--hint-color);
+            border-radius: 50%;
+            z-index: 5;
+            pointer-events: none;
+        }
+        
+        .hint.capture-hint {
+            width: 85%;
+            height: 85%;
+            background-color: transparent;
+            border: 6px solid var(--hint-color);
+        }
+
+        /* --- BẢNG ĐIỀU KHIỂN (SIDEBAR/HUD) --- */
+        .sidebar {
+            flex: 1;
+            min-width: 300px;
+            max-width: 350px;
+            background: var(--panel-bg);
+            border-radius: 12px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+            border: 1px solid #333;
+        }
+
+        /* Hiển thị lượt đi nổi bật */
+        .turn-indicator {
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 1.3rem;
+            font-weight: bold;
+            text-align: center;
+            transition: all 0.4s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .turn-w {
+            background-color: #fff;
+            color: #111;
+            box-shadow: 0 0 20px rgba(255,255,255,0.4);
+        }
+
+        .turn-b {
+            background-color: #222;
+            color: #fff;
+            border: 1px solid #444;
+            box-shadow: 0 0 20px rgba(0,0,0,0.6);
+        }
+
+        /* Lịch sử nước đi */
+        .history-container {
+            flex: 1;
+            background: #121212;
+            border-radius: 8px;
+            padding: 12px;
+            overflow-y: auto;
+            max-height: 250px;
+            border: 1px solid #333;
+        }
+
+        .section-title {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            color: #888;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 8px;
+            letter-spacing: 1px;
+        }
+
+        .history-list {
+            list-style: none;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            font-size: 0.95rem;
+        }
+
+        .history-list li {
+            padding: 6px 10px;
+            background: #252525;
+            border-radius: 4px;
+            color: #ddd;
+            font-family: monospace;
+        }
+        
+        .history-list li.white-move { border-left: 4px solid #fff; }
+        .history-list li.black-move { border-left: 4px solid #555; }
+
+        /* Quân cờ bị bắt */
+        .captured-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .captured-box {
+            background: #121212;
+            padding: 10px;
+            border-radius: 8px;
+            min-height: 60px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            align-content: flex-start;
+            border: 1px solid #333;
+        }
+
+        .captured-piece {
+            width: 25px;
+            height: 25px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+
+        /* MODAL CHỌN CHẾ ĐỘ */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(5px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        .modal-content {
+            background: var(--panel-bg);
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+            border: 1px solid #444;
+            max-width: 400px;
+            width: 90%;
+        }
+        .modal-content h2 { margin-bottom: 20px; color: #fff; }
+        .btn {
+            display: inline-block;
+            padding: 12px 20px;
+            margin: 8px;
+            background: #444;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: 0.2s;
+            width: calc(100% - 16px);
+        }
+        .btn:hover { background: #555; }
+        .btn-primary { background: var(--dark-sq); }
+        .btn-primary:hover { background: #5e7d43; }
+        .hidden { display: none !important; }
+
+        /* Responsive */
+        @media (max-width: 800px) {
+            .game-container {
+                flex-direction: column;
+                align-items: center;
+            }
+            .sidebar {
+                width: 100%;
+                max-width: 600px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- MODAL CHỌN CHẾ ĐỘ -->
+    <div id="modeModal" class="modal-overlay">
+        <div class="modal-content" id="modalStep1">
+            <h2>Chọn chế độ chơi</h2>
+            <button class="btn btn-primary" onclick="selectMode('pvp')">Người vs Người (Local)</button>
+            <button class="btn btn-primary" onclick="showDifficulty()">Người vs Máy (Bot AI)</button>
+        </div>
+        <div class="modal-content hidden" id="modalStep2">
+            <h2>Chọn độ khó AI</h2>
+            <button class="btn" onclick="selectMode('easy')">Dễ (Ngẫu nhiên)</button>
+            <button class="btn" onclick="selectMode('medium')">Trung bình (Tham lam)</button>
+            <button class="btn" onclick="selectMode('hard')">Khó (Minimax)</button>
+            <button class="btn" style="background: #333; margin-top: 15px;" onclick="backToMode()">Quay lại</button>
+        </div>
+    </div>
+
+    <div class="game-container">
+        <!-- BÀN CỜ -->
+        <div class="board-wrapper">
+            <div id="board" class="board"></div>
+        </div>
+
+        <!-- BẢNG ĐIỀU KHIỂN (HUD) -->
+        <div class="sidebar">
+            <div style="display: flex; gap: 10px;">
+                <button class="btn btn-primary" style="margin: 0; flex: 1; font-weight: bold;" onclick="showModeModal()">BẮT ĐẦU LẠI</button>
+                <button class="btn" style="margin: 0; flex: 1; font-weight: bold; background: #555;" onclick="manualFlip()">LẬT BÀN CỜ</button>
+            </div>
+            <div id="turnIndicator" class="turn-indicator turn-w">Đến lượt: TRẮNG</div>
+            
+            <div class="captured-container">
+                <div class="section-title">Quân bị bắt</div>
+                <div id="capturedWhite" class="captured-box" title="Quân Đen bị Trắng bắt"></div>
+                <div id="capturedBlack" class="captured-box" title="Quân Trắng bị Đen bắt"></div>
+            </div>
+
+            <div class="history-container">
+                <div class="section-title">Lịch sử nước đi</div>
+                <ul id="historyList" class="history-list"></ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. DATA & ASSETS
+        // Sử dụng SVG từ Wikimedia Commons để đảm bảo sắc nét tuyệt đối
+        // ==========================================
+        const PIECES = {
+            'wk': 'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg',
+            'wq': 'https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg',
+            'wr': 'https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg',
+            'wb': 'https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg',
+            'wn': 'https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg',
+            'wp': 'https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg',
+            'bk': 'https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg',
+            'bq': 'https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg',
+            'br': 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg',
+            'bb': 'https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg',
+            'bn': 'https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg',
+            'bp': 'https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg'
+        };
+
+        // Bố cục bàn cờ khởi tạo
+        const START_BOARD = [
+            ['br','bn','bb','bq','bk','bb','bn','br'],
+            ['bp','bp','bp','bp','bp','bp','bp','bp'],
+            [null,null,null,null,null,null,null,null],
+            [null,null,null,null,null,null,null,null],
+            [null,null,null,null,null,null,null,null],
+            [null,null,null,null,null,null,null,null],
+            ['wp','wp','wp','wp','wp','wp','wp','wp'],
+            ['wr','wn','wb','wq','wk','wb','wn','wr']
+        ];
+
+        // ==========================================
+        // 2. GAME ENGINE (Xử lý Logic cờ vua)
+        // ==========================================
+        class ChessEngine {
+            constructor() {
+                // Tạo bản sao sâu (deep copy) của START_BOARD
+                this.board = JSON.parse(JSON.stringify(START_BOARD));
+                this.turn = 'w'; 
+                this.history = [];
+                this.captured = { w: [], b: [] }; 
+                this.lastMove = null; 
+            }
+
+            getPiece(r, c) {
+                if (r < 0 || r > 7 || c < 0 || c > 7) return null;
+                return this.board[r][c];
+            }
+
+            isValidSquare(r, c) {
+                return r >= 0 && r <= 7 && c >= 0 && c <= 7;
+            }
+
+            // Lấy các nước đi hợp lệ theo lý thuyết (chưa tính tới việc bị chiếu)
+            getPseudoLegalMoves(r, c) {
+                const piece = this.getPiece(r, c);
+                if (!piece) return [];
+                
+                const color = piece[0];
+                const type = piece[1];
+                const moves = [];
+
+                // Hàm hỗ trợ thêm nước đi
+                const addIfValid = (nr, nc) => {
+                    if (!this.isValidSquare(nr, nc)) return false;
+                    const target = this.getPiece(nr, nc);
+                    if (!target) {
+                        moves.push([nr, nc]);
+                        return true; 
+                    }
+                    if (target[0] !== color) {
+                        moves.push([nr, nc]);
+                    }
+                    return false; 
+                };
+
+                // Hàm hỗ trợ trượt dài cho Xe, Tượng, Hậu
+                const slide = (dr, dc) => {
+                    let nr = r + dr;
+                    let nc = c + dc;
+                    while(this.isValidSquare(nr, nc)) {
+                        if (!addIfValid(nr, nc)) break;
+                        nr += dr;
+                        nc += dc;
+                    }
+                };
+
+                // Logic di chuyển theo từng loại quân
+                if (type === 'p') {
+                    const dir = color === 'w' ? -1 : 1;
+                    const startRow = color === 'w' ? 6 : 1;
+                    
+                    // Đi thẳng 1 ô
+                    if (this.isValidSquare(r + dir, c) && !this.getPiece(r + dir, c)) {
+                        moves.push([r + dir, c]);
+                        // Đi thẳng 2 ô từ vị trí ban đầu
+                        if (r === startRow && !this.getPiece(r + 2 * dir, c)) {
+                            moves.push([r + 2 * dir, c]);
+                        }
+                    }
+                    // Ăn chéo
+                    if (this.isValidSquare(r + dir, c - 1)) {
+                        const target = this.getPiece(r + dir, c - 1);
+                        if (target && target[0] !== color) moves.push([r + dir, c - 1]);
+                    }
+                    if (this.isValidSquare(r + dir, c + 1)) {
+                        const target = this.getPiece(r + dir, c + 1);
+                        if (target && target[0] !== color) moves.push([r + dir, c + 1]);
+                    }
+                }
+                else if (type === 'r') {
+                    slide(1, 0); slide(-1, 0); slide(0, 1); slide(0, -1);
+                }
+                else if (type === 'b') {
+                    slide(1, 1); slide(1, -1); slide(-1, 1); slide(-1, -1);
+                }
+                else if (type === 'q') {
+                    slide(1, 0); slide(-1, 0); slide(0, 1); slide(0, -1);
+                    slide(1, 1); slide(1, -1); slide(-1, 1); slide(-1, -1);
+                }
+                else if (type === 'n') {
+                    const jumps = [[-2,-1], [-2,1], [-1,-2], [-1,2], [1,-2], [1,2], [2,-1], [2,1]];
+                    for (let [dr, dc] of jumps) addIfValid(r + dr, c + dc);
+                }
+                else if (type === 'k') {
+                    const steps = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+                    for (let [dr, dc] of steps) addIfValid(r + dr, c + dc);
+                }
+
+                return moves;
+            }
+
+            // Kiểm tra xem Vua của một phe có đang bị chiếu không
+            isCheck(color) {
+                let kr = -1, kc = -1;
+                for(let r=0; r<8; r++) {
+                    for(let c=0; c<8; c++) {
+                        if (this.board[r][c] === color + 'k') {
+                            kr = r; kc = c; break;
+                        }
+                    }
+                }
+                if (kr === -1) return false;
+
+                const enemyColor = color === 'w' ? 'b' : 'w';
+                for(let r=0; r<8; r++) {
+                    for(let c=0; c<8; c++) {
+                        const piece = this.board[r][c];
+                        if (piece && piece[0] === enemyColor) {
+                            const moves = this.getPseudoLegalMoves(r, c);
+                            if (moves.some(m => m[0] === kr && m[1] === kc)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            // Lấy các nước đi hợp lệ thực sự (không làm Vua bị chiếu)
+            getLegalMoves(r, c) {
+                const piece = this.getPiece(r, c);
+                if (!piece || piece[0] !== this.turn) return [];
+
+                const pseudoMoves = this.getPseudoLegalMoves(r, c);
+                const legalMoves = [];
+
+                for (let [nr, nc] of pseudoMoves) {
+                    // Mô phỏng nước đi
+                    const targetPiece = this.board[nr][nc];
+                    this.board[nr][nc] = piece;
+                    this.board[r][c] = null;
+
+                    // Nếu Vua không bị chiếu, nước đi hợp lệ
+                    if (!this.isCheck(this.turn)) {
+                        legalMoves.push([nr, nc]);
+                    }
+
+                    // Hoàn tác
+                    this.board[r][c] = piece;
+                    this.board[nr][nc] = targetPiece;
+                }
+
+                return legalMoves;
+            }
+
+            // Thực hiện di chuyển quân cờ
+            move(fr, fc, tr, tc) {
+                let piece = this.board[fr][fc];
+                const target = this.board[tr][tc];
+
+                // Logic phong cấp cơ bản (Tốt tới cuối bàn tự biến thành Hậu)
+                if (piece[1] === 'p' && (tr === 0 || tr === 7)) {
+                    piece = piece[0] + 'q'; 
+                }
+
+                // Thực thi
+                this.board[tr][tc] = piece;
+                this.board[fr][fc] = null;
+
+                // Cập nhật quân bị bắt
+                if (target) {
+                    this.captured[this.turn].push(target);
+                }
+
+                // Lưu lịch sử
+                const cols = ['a','b','c','d','e','f','g','h'];
+                const rows = ['8','7','6','5','4','3','2','1'];
+                let moveText = piece[1] === 'p' ? '' : piece[1].toUpperCase();
+                if (target) moveText += 'x';
+                moveText += cols[tc] + rows[tr];
+
+                this.history.push({
+                    color: this.turn,
+                    text: moveText,
+                    from: [fr, fc],
+                    to: [tr, tc]
+                });
+
+                this.lastMove = { from: [fr, fc], to: [tr, tc] };
+                
+                // Đổi lượt
+                this.turn = this.turn === 'w' ? 'b' : 'w';
+                return true;
+            }
+            
+            getCheckStatus() {
+                return { w: this.isCheck('w'), b: this.isCheck('b') };
+            }
+        }
+
+        // ==========================================
+        // BOT AI (MINIMAX & GREEDY)
+        // ==========================================
+        class ChessAI {
+            constructor(gameEngine) {
+                this.game = gameEngine;
+                this.pieceValues = { 'p': 10, 'n': 30, 'b': 30, 'r': 50, 'q': 90, 'k': 900 };
+                
+                // Ma trận vị trí (Piece Square Tables) cơ bản cho cấp độ Khó (Góc nhìn của Đen)
+                this.pst = {
+                    'p': [
+                        [ 0,  0,  0,  0,  0,  0,  0,  0],
+                        [ 5, 10, 10,-20,-20, 10, 10,  5],
+                        [ 5, -5,-10,  0,  0,-10, -5,  5],
+                        [ 0,  0,  0, 20, 20,  0,  0,  0],
+                        [ 5,  5, 10, 25, 25, 10,  5,  5],
+                        [10, 10, 20, 30, 30, 20, 10, 10],
+                        [50, 50, 50, 50, 50, 50, 50, 50],
+                        [ 0,  0,  0,  0,  0,  0,  0,  0]
+                    ],
+                    'n': [
+                        [-50,-40,-30,-30,-30,-30,-40,-50],
+                        [-40,-20,  0,  5,  5,  0,-20,-40],
+                        [-30,  5, 10, 15, 15, 10,  5,-30],
+                        [-30,  0, 15, 20, 20, 15,  0,-30],
+                        [-30,  5, 15, 20, 20, 15,  5,-30],
+                        [-30,  0, 10, 15, 15, 10,  0,-30],
+                        [-40,-20,  0,  0,  0,  0,-20,-40],
+                        [-50,-40,-30,-30,-30,-30,-40,-50]
+                    ]
+                };
+            }
+
+            getAllMoves(color) {
+                const moves = [];
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const piece = this.game.board[r][c];
+                        if (piece && piece[0] === color) {
+                            const legal = this.game.getLegalMoves(r, c);
+                            legal.forEach(([tr, tc]) => {
+                                // Hệ thống tính điểm ảo để sắp xếp (Move Ordering)
+                                let moveScore = 0;
+                                const target = this.game.board[tr][tc];
+                                if (target) {
+                                    // Ưu tiên cao nhất cho việc dùng quân nhỏ ăn quân to
+                                    moveScore = 10 * this.pieceValues[target[1]] - this.pieceValues[piece[1]];
+                                }
+                                moves.push({ from: [r, c], to: [tr, tc], score: moveScore });
+                            });
+                        }
+                    }
+                }
+                // Sắp xếp giảm dần theo MoveScore. Thuật toán Alpha-Beta Pruning sẽ cắt tỉa 
+                // nhánh thừa nhanh gấp 10-20 lần nếu những nước "ăn quân" được tính trước.
+                moves.sort((a, b) => b.score - a.score);
+                return moves;
+            }
+
+            // Đánh giá điểm số bàn cờ (Số dương = Trắng lợi, Số âm = Đen lợi)
+            evaluateBoard() {
+                let score = 0;
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const piece = this.game.board[r][c];
+                        if (piece) {
+                            const color = piece[0];
+                            const type = piece[1];
+                            let val = this.pieceValues[type];
+                            
+                            if (color === 'b' && this.pst[type]) {
+                                val += this.pst[type][r][c];
+                            }
+                            if (color === 'w' && this.pst[type]) {
+                                val += this.pst[type][7 - r][c];
+                            }
+                            
+                            score += (color === 'w' ? val : -val);
+                        }
+                    }
+                }
+                return score;
+            }
+
+            // Thuật toán Minimax + Alpha-Beta Pruning
+            minimax(depth, alpha, beta, isMaximizingPlayer) {
+                if (depth === 0) return this.evaluateBoard();
+
+                const color = isMaximizingPlayer ? 'w' : 'b';
+                const moves = this.getAllMoves(color);
+
+                if (moves.length === 0) {
+                    if (this.game.isCheck(color)) return isMaximizingPlayer ? -99999 : 99999;
+                    return 0; 
+                }
+
+                if (isMaximizingPlayer) {
+                    let bestVal = -Infinity;
+                    for (let move of moves) {
+                        const targetPiece = this.game.board[move.to[0]][move.to[1]];
+                        const piece = this.game.board[move.from[0]][move.from[1]];
+                        
+                        let simPiece = piece;
+                        if (simPiece[1] === 'p' && move.to[0] === 0) simPiece = 'wq';
+                        
+                        this.game.board[move.to[0]][move.to[1]] = simPiece;
+                        this.game.board[move.from[0]][move.from[1]] = null;
+                        this.game.turn = 'b'; // CHÌA KHÓA: Đổi lượt để tính nước đi tiếp theo của Đen
+
+                        const val = this.minimax(depth - 1, alpha, beta, false);
+
+                        this.game.turn = 'w'; // Trả lại lượt
+                        this.game.board[move.from[0]][move.from[1]] = piece;
+                        this.game.board[move.to[0]][move.to[1]] = targetPiece;
+
+                        bestVal = Math.max(bestVal, val);
+                        alpha = Math.max(alpha, bestVal);
+                        if (beta <= alpha) break; 
+                    }
+                    return bestVal;
+                } else {
+                    let bestVal = Infinity;
+                    for (let move of moves) {
+                        const targetPiece = this.game.board[move.to[0]][move.to[1]];
+                        const piece = this.game.board[move.from[0]][move.from[1]];
+                        
+                        let simPiece = piece;
+                        if (simPiece[1] === 'p' && move.to[0] === 7) simPiece = 'bq';
+
+                        this.game.board[move.to[0]][move.to[1]] = simPiece;
+                        this.game.board[move.from[0]][move.from[1]] = null;
+                        this.game.turn = 'w'; // CHÌA KHÓA: Đổi lượt để tính nước đáp trả của Trắng
+
+                        const val = this.minimax(depth - 1, alpha, beta, true);
+
+                        this.game.turn = 'b'; // Trả lại lượt
+                        this.game.board[move.from[0]][move.from[1]] = piece;
+                        this.game.board[move.to[0]][move.to[1]] = targetPiece;
+
+                        bestVal = Math.min(bestVal, val);
+                        beta = Math.min(beta, bestVal);
+                        if (beta <= alpha) break; 
+                    }
+                    return bestVal;
+                }
+            }
+
+            getBestMove(difficulty) {
+                const moves = this.getAllMoves('b');
+                if (moves.length === 0) return null;
+
+                if (difficulty === 'easy') {
+                    return moves[Math.floor(Math.random() * moves.length)];
+                } 
+                else if (difficulty === 'medium') {
+                    // Tham lam: Ăn quân có giá trị cao nhất
+                    let bestMove = moves[0];
+                    let maxCaptureValue = -1;
+                    moves.sort(() => Math.random() - 0.5); 
+                    for (let move of moves) {
+                        const target = this.game.board[move.to[0]][move.to[1]];
+                        if (target) {
+                            const val = this.pieceValues[target[1]];
+                            if (val > maxCaptureValue) {
+                                maxCaptureValue = val;
+                                bestMove = move;
+                            }
+                        }
+                    }
+                    return maxCaptureValue === -1 ? moves[0] : bestMove;
+                }
+                else if (difficulty === 'hard') {
+                    let bestMove = null;
+                    let bestVal = Infinity; // Bot là Đen, tìm điểm nhỏ nhất (Minimize)
+                    let alpha = -Infinity;
+                    let beta = Infinity;
+
+                    // Trộn nhẹ các nước cờ bằng điểm (score = 0) để game không bị rập khuôn,
+                    // nhưng vẫn phải giữ Move Ordering của các nước ăn quân ở đầu mảng.
+                    moves.sort((a, b) => {
+                        if (a.score === b.score) return Math.random() - 0.5;
+                        return b.score - a.score;
+                    });
+
+                    // Nâng tổng độ sâu thuật toán lên = 4 (1 ở đây + 3 trong minimax)
+                    // Depth 4 với Move Ordering sẽ khiến Bot thông minh hơn rất nhiều và tính mất ~1-2 giây
+                    const SEARCH_DEPTH = 3; 
+
+                    for (let move of moves) {
+                        const targetPiece = this.game.board[move.to[0]][move.to[1]];
+                        const piece = this.game.board[move.from[0]][move.from[1]];
+                        
+                        let simPiece = piece;
+                        if (simPiece[1] === 'p' && move.to[0] === 7) simPiece = 'bq';
+
+                        this.game.board[move.to[0]][move.to[1]] = simPiece;
+                        this.game.board[move.from[0]][move.from[1]] = null;
+                        this.game.turn = 'w'; // CHÌA KHÓA: Chuyển lượt để Minimax biết Trắng là người đi tiếp theo
+
+                        // Truyền cả alpha, beta vào để áp dụng cắt tỉa ngay từ node cao nhất
+                        const val = this.minimax(SEARCH_DEPTH, alpha, beta, true);
+
+                        this.game.turn = 'b'; // Hoàn lại lượt Đen
+                        this.game.board[move.from[0]][move.from[1]] = piece;
+                        this.game.board[move.to[0]][move.to[1]] = targetPiece;
+
+                        if (val < bestVal) {
+                            bestVal = val;
+                            bestMove = move;
+                        }
+                        
+                        // Cập nhật giới hạn beta cho các node con tiếp theo
+                        beta = Math.min(beta, bestVal);
+                    }
+                    return bestMove || moves[0];
+                }
+            }
+        }
+
+        // ==========================================
+        // 3. UI RENDERER & UX TƯƠNG TÁC
+        // ==========================================
+        let game = new ChessEngine();
+        let ai = new ChessAI(game);
+        let gameMode = ''; // Để trống chờ người chơi chọn
+        let isBotThinking = false;
+        let currentPerspective = 'w'; // Góc nhìn mặc định
+        let isFlipping = false;       // Khóa tương tác khi đang xoay
+        let autoFlipTimeout = null;
+
+        const boardEl = document.getElementById('board');
+        const turnIndicatorEl = document.getElementById('turnIndicator');
+        const historyListEl = document.getElementById('historyList');
+        const capturedWhiteEl = document.getElementById('capturedWhite');
+        const capturedBlackEl = document.getElementById('capturedBlack');
+
+        let draggedPieceEl = null;
+        let dragOrigin = null; 
+        let legalMoves = [];
+
+        // Hàm render bàn cờ theo hệ tọa độ góc nhìn
+        function renderBoard() {
+            boardEl.innerHTML = '';
+            const checks = game.getCheckStatus();
+
+            for (let r_iter = 0; r_iter < 8; r_iter++) {
+                for (let c_iter = 0; c_iter < 8; c_iter++) {
+                    // Logic đảo chiều hệ trục (Xoay 180 độ)
+                    const r = currentPerspective === 'w' ? r_iter : 7 - r_iter;
+                    const c = currentPerspective === 'w' ? c_iter : 7 - c_iter;
+
+                    const squareEl = document.createElement('div');
+                    squareEl.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    squareEl.dataset.r = r;
+                    squareEl.dataset.c = c;
+
+                    // Highlight nước đi cuối
+                    if (game.lastMove) {
+                        if ((game.lastMove.from[0] === r && game.lastMove.from[1] === c) ||
+                            (game.lastMove.to[0] === r && game.lastMove.to[1] === c)) {
+                            squareEl.classList.add('highlight');
+                        }
+                    }
+
+                    const piece = game.board[r][c];
+                    if (piece) {
+                        // Báo động Vua bị chiếu
+                        if (piece[1] === 'k' && piece[0] === 'w' && checks.w) squareEl.classList.add('in-check');
+                        if (piece[1] === 'k' && piece[0] === 'b' && checks.b) squareEl.classList.add('in-check');
+
+                        const pieceEl = document.createElement('div');
+                        pieceEl.className = 'piece';
+                        pieceEl.style.backgroundImage = `url(${PIECES[piece]})`;
+                        pieceEl.dataset.color = piece[0];
+                        pieceEl.dataset.r = r;
+                        pieceEl.dataset.c = c;
+                        
+                        // Khởi tạo sự kiện drag mượt mà tùy chỉnh
+                        pieceEl.addEventListener('pointerdown', handleDragStart);
+                        squareEl.appendChild(pieceEl);
+                    }
+
+                    boardEl.appendChild(squareEl);
+                }
+            }
+            updateSidebar();
+        }
+
+        function updateSidebar() {
+            // Cập nhật hiển thị lượt
+            if (game.turn === 'w') {
+                turnIndicatorEl.className = 'turn-indicator turn-w';
+                turnIndicatorEl.innerText = 'Đến lượt: TRẮNG';
+            } else {
+                turnIndicatorEl.className = 'turn-indicator turn-b';
+                turnIndicatorEl.innerText = 'Đến lượt: ĐEN';
+            }
+
+            // Cập nhật lịch sử
+            historyListEl.innerHTML = '';
+            game.history.forEach(move => {
+                const li = document.createElement('li');
+                li.className = move.color === 'w' ? 'white-move' : 'black-move';
+                li.innerText = move.text;
+                historyListEl.appendChild(li);
+            });
+            // Tự cuộn xuống dưới
+            historyListEl.parentElement.scrollTop = historyListEl.parentElement.scrollHeight;
+
+            // Cập nhật quân bị bắt
+            capturedWhiteEl.innerHTML = '';
+            game.captured.w.forEach(piece => {
+                const p = document.createElement('div');
+                p.className = 'captured-piece';
+                p.style.backgroundImage = `url(${PIECES[piece]})`;
+                capturedWhiteEl.appendChild(p);
+            });
+
+            capturedBlackEl.innerHTML = '';
+            game.captured.b.forEach(piece => {
+                const p = document.createElement('div');
+                p.className = 'captured-piece';
+                p.style.backgroundImage = `url(${PIECES[piece]})`;
+                capturedBlackEl.appendChild(p);
+            });
+        }
+
+        // ==========================================
+        // 4. HỆ THỐNG KÉO THẢ (DRAG & DROP TÙY CHỈNH)
+        // Dùng Pointer Events thay cho HTML5 Drag Drop để UX mượt hơn
+        // ==========================================
+        let shiftX = 0, shiftY = 0;
+        let currentHoverSquare = null;
+
+        function clearHints() {
+            document.querySelectorAll('.hint').forEach(el => el.remove());
+            if (currentHoverSquare) currentHoverSquare.classList.remove('hover');
+        }
+
+        function showHints(moves) {
+            moves.forEach(([r, c]) => {
+                const square = document.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
+                if (square) {
+                    const hint = document.createElement('div');
+                    hint.className = 'hint';
+                    if (game.board[r][c]) {
+                        hint.classList.add('capture-hint'); // Hint vòng tròn rỗng nếu là ô ăn quân
+                    }
+                    square.appendChild(hint);
+                }
+            });
+        }
+
+        function handleDragStart(e) {
+            if (e.button !== 0) return; // Chỉ cho phép click chuột trái
+            if (isBotThinking || isFlipping) return; // Khóa tương tác khi Bot đang nghĩ HOẶC đang lật bàn cờ
+            const pieceEl = e.currentTarget;
+            if (pieceEl.dataset.color !== game.turn) return;
+            // Ở chế độ đấu máy, không cho kéo quân của Bot (Đen)
+            if (gameMode !== 'pvp' && pieceEl.dataset.color === 'b') return;
+
+            e.preventDefault();
+            draggedPieceEl = pieceEl;
+            const r = parseInt(pieceEl.dataset.r);
+            const c = parseInt(pieceEl.dataset.c);
+            dragOrigin = { r, c };
+
+            legalMoves = game.getLegalMoves(r, c);
+            if (legalMoves.length === 0) {
+                draggedPieceEl = null;
+                return;
+            }
+
+            showHints(legalMoves);
+
+            // Gắn vào body và chuyển thành absolute để đi theo chuột
+            const rect = pieceEl.getBoundingClientRect();
+            shiftX = e.clientX - rect.left;
+            shiftY = e.clientY - rect.top;
+
+            pieceEl.classList.add('dragging');
+            pieceEl.style.width = rect.width + 'px';
+            pieceEl.style.height = rect.height + 'px';
+            document.body.appendChild(pieceEl);
+
+            moveAt(e.clientX, e.clientY);
+
+            document.addEventListener('pointermove', handleDragMove);
+            document.addEventListener('pointerup', handleDragEnd);
+        }
+
+        function moveAt(pageX, pageY) {
+            if (!draggedPieceEl) return;
+            draggedPieceEl.style.left = pageX - shiftX + 'px';
+            draggedPieceEl.style.top = pageY - shiftY + 'px';
+        }
+
+        function handleDragMove(e) {
+            moveAt(e.clientX, e.clientY);
+            
+            // Tìm ô vuông bên dưới con trỏ chuột
+            draggedPieceEl.style.display = 'none'; 
+            const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
+            draggedPieceEl.style.display = 'block';
+
+            if (!elemBelow) return;
+
+            const squareBelow = elemBelow.closest('.square');
+            if (currentHoverSquare !== squareBelow) {
+                if (currentHoverSquare) currentHoverSquare.classList.remove('hover');
+                currentHoverSquare = squareBelow;
+                if (currentHoverSquare && squareBelow.closest('.board')) {
+                    currentHoverSquare.classList.add('hover');
+                }
+            }
+        }
+
+        function handleDragEnd(e) {
+            document.removeEventListener('pointermove', handleDragMove);
+            document.removeEventListener('pointerup', handleDragEnd);
+
+            if (!draggedPieceEl) return;
+            clearHints();
+
+            // Lấy ô vuông điểm đến
+            draggedPieceEl.style.display = 'none';
+            const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
+            draggedPieceEl.style.display = 'block';
+
+            const squareBelow = elemBelow ? elemBelow.closest('.square') : null;
+            let isValid = false;
+
+            if (squareBelow && squareBelow.closest('.board')) {
+                const tr = parseInt(squareBelow.dataset.r);
+                const tc = parseInt(squareBelow.dataset.c);
+
+                // Nếu nước đi hợp lệ
+                if (legalMoves.some(m => m[0] === tr && m[1] === tc)) {
+                    game.move(dragOrigin.r, dragOrigin.c, tr, tc);
+                    isValid = true;
+                    if(draggedPieceEl) draggedPieceEl.remove(); 
+                    draggedPieceEl = null; 
+                    renderBoard(); 
+
+                    // Logic Tự động gọi Bot HOẶC Lật bàn cờ
+                    if (gameMode === 'pvp') {
+                        clearTimeout(autoFlipTimeout);
+                        autoFlipTimeout = setTimeout(() => {
+                            if (currentPerspective !== game.turn) {
+                                executeFlip();
+                            }
+                        }, 800); // Chờ 800ms để người chơi kịp nhìn nước đi rồi mới lật
+                    } else if (gameMode !== 'pvp' && game.turn === 'b') {
+                        setTimeout(triggerBotMove, 600); // Trễ 600ms
+                    }
+                }
+            }
+
+            // Animation trả về vị trí cũ nếu đi không hợp lệ
+            if (!isValid) {
+                const originSquare = document.querySelector(`.square[data-r="${dragOrigin.r}"][data-c="${dragOrigin.c}"]`);
+                if (originSquare) {
+                    const rect = originSquare.getBoundingClientRect();
+                    draggedPieceEl.classList.add('snap-back');
+                    
+                    // Tính toán canh giữa ô vuông
+                    const targetLeft = rect.left + (rect.width - draggedPieceEl.offsetWidth) / 2;
+                    const targetTop = rect.top + (rect.height - draggedPieceEl.offsetHeight) / 2;
+                    
+                    draggedPieceEl.style.left = targetLeft + 'px';
+                    draggedPieceEl.style.top = targetTop + 'px';
+
+                    // Cache lại biến để tránh lỗi khi click nhanh quân cờ khác
+                    const pieceToSnap = draggedPieceEl;
+                    draggedPieceEl = null;
+
+                    // Chờ animation hoàn tất rồi dọn dẹp class
+                    setTimeout(() => {
+                        pieceToSnap.classList.remove('dragging', 'snap-back');
+                        // KHÔNG dùng cssText = '' vì sẽ xóa nhầm backgroundImage!
+                        pieceToSnap.style.width = '';
+                        pieceToSnap.style.height = '';
+                        pieceToSnap.style.position = '';
+                        pieceToSnap.style.left = '';
+                        pieceToSnap.style.top = '';
+                        originSquare.appendChild(pieceToSnap);
+                    }, 300); 
+                } else {
+                    renderBoard();
+                }
+            } else {
+                draggedPieceEl = null;
+            }
+        }
+
+        // Hàm kích hoạt Bot
+        async function triggerBotMove() {
+            if (game.turn !== 'b') return;
+            isBotThinking = true;
+            
+            // Cập nhật UI ngay lập tức trước khi Bot tính toán nặng
+            await new Promise(resolve => setTimeout(resolve, 10));
+
+            const move = ai.getBestMove(gameMode);
+            if (move) {
+                game.move(move.from[0], move.from[1], move.to[0], move.to[1]);
+                renderBoard();
+            } else {
+                if (game.isCheck('b')) alert("Bạn đã thắng! (Chiếu hết)");
+                else alert("Hòa cờ!");
+            }
+            isBotThinking = false;
+        }
+
+        // Logic Modal UI
+        function showModeModal() {
+            document.getElementById('modeModal').classList.remove('hidden');
+            document.getElementById('modalStep1').classList.remove('hidden');
+            document.getElementById('modalStep2').classList.add('hidden');
+        }
+
+        function showDifficulty() {
+            document.getElementById('modalStep1').classList.add('hidden');
+            document.getElementById('modalStep2').classList.remove('hidden');
+        }
+
+        function backToMode() {
+            document.getElementById('modalStep1').classList.remove('hidden');
+            document.getElementById('modalStep2').classList.add('hidden');
+        }
+
+        function selectMode(mode) {
+            gameMode = mode;
+            document.getElementById('modeModal').classList.add('hidden');
+            
+            // Khởi tạo lại ván cờ mới
+            game = new ChessEngine();
+            ai = new ChessAI(game);
+            isBotThinking = false;
+            currentPerspective = 'w'; // Reset góc nhìn
+            isFlipping = false;
+            renderBoard();
+        }
+
+        // --- HỆ THỐNG LẬT BÀN CỜ ---
+        function executeFlip() {
+            isFlipping = true;
+            boardEl.classList.add('fade'); // Làm mờ
+            
+            // Chờ 300ms cho đến khi mờ hẳn
+            setTimeout(() => {
+                currentPerspective = currentPerspective === 'w' ? 'b' : 'w';
+                renderBoard(); // Render lại hệ tọa độ đã đảo ngược
+                boardEl.classList.remove('fade'); // Làm nét lại
+                
+                // Khóa tương tác thêm 300ms cho tới khi nét hẳn
+                setTimeout(() => {
+                    isFlipping = false;
+                }, 300);
+            }, 300);
+        }
+
+        function manualFlip() {
+            if (isFlipping) return;
+            executeFlip();
+            clearTimeout(autoFlipTimeout); // Hủy tự động lật nếu người chơi tự bấm
+        }
+
+        // Khởi chạy game
+        renderBoard();
+    </script>
+</body>
+</html>
