@@ -854,6 +854,14 @@
                     squareEl.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
                     squareEl.dataset.r = r;
                     squareEl.dataset.c = c;
+                    
+                    // Gắn sự kiện click-to-move/select cho toàn bộ ô vuông
+                    squareEl.addEventListener('pointerdown', handleSquarePointerDown);
+
+                    // Highlight ô đang được chọn (Click-to-move)
+                    if (activePiecePos && activePiecePos.r === r && activePiecePos.c === c) {
+                        squareEl.classList.add('selected-square');
+                    }
 
                     // Highlight nước đi cuối
                     if (game.lastMove) {
@@ -876,13 +884,17 @@
                         pieceEl.dataset.r = r;
                         pieceEl.dataset.c = c;
                         
-                        // Khởi tạo sự kiện drag mượt mà tùy chỉnh
-                        pieceEl.addEventListener('pointerdown', handleDragStart);
+                        // Để sự kiện nổi bọt (bubble) lên squareEl thay vì bắt ở đây
                         squareEl.appendChild(pieceEl);
                     }
 
                     boardEl.appendChild(squareEl);
                 }
+            }
+            
+            // Hiện gợi ý các nước đi (Hints) nếu đang có quân được chọn
+            if (activePiecePos && legalMoves.length > 0) {
+                showHints(legalMoves);
             }
             updateSidebar();
         }
