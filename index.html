@@ -827,6 +827,7 @@
         let currentPerspective = 'w'; // Góc nhìn mặc định
         let isFlipping = false;       // Khóa tương tác khi đang xoay
         let autoFlipTimeout = null;
+        let activePiecePos = null;    // Quân cờ đang được click chọn
 
         const boardEl = document.getElementById('board');
         const turnIndicatorEl = document.getElementById('turnIndicator');
@@ -932,11 +933,6 @@
         let shiftX = 0, shiftY = 0;
         let currentHoverSquare = null;
 
-        function clearHints() {
-            document.querySelectorAll('.hint').forEach(el => el.remove());
-            if (currentHoverSquare) currentHoverSquare.classList.remove('hover');
-        }
-
         function showHints(moves) {
             moves.forEach(([r, c]) => {
                 const square = document.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
@@ -944,36 +940,74 @@
                     const hint = document.createElement('div');
                     hint.className = 'hint';
                     if (game.board[r][c]) {
-                        hint.classList.add('capture-hint'); // Hint vòng tròn rỗng nếu là ô ăn quân
+                        hint.classList.add('capture-hint'); 
                     }
                     square.appendChild(hint);
                 }
             });
         }
 
-        function handleDragStart(e) {
-            if (e.button !== 0) return; // Chỉ cho phép click chuột trái
-            if (isBotThinking || isFlipping) return; // Khóa tương tác khi Bot đang nghĩ HOẶC đang lật bàn cờ
-            const pieceEl = e.currentTarget;
-            if (pieceEl.dataset.color !== game.turn) return;
-            // Ở chế độ đấu máy, không cho kéo quân của Bot (Đen)
-            if (gameMode !== 'pvp' && pieceEl.dataset.color === 'b') return;
+        function triggerPostMove() {
+            if (gameMode === 'pvp') {
+                clearTimeout(autoFlipTimeout);
+                autoFlipTimeout = setTimeout(() => {
+                    if (currentPerspective !== game.turn) {
+                        executeFlip();
+                    }
+                }, 800);
+            } else if (gameMode !== 'pvp' && game.turn === 'b') {
+                setTimeout(triggerBotMove, 600);
+            }
+        }
 
-            e.preventDefault();
-            draggedPieceEl = pieceEl;
-            const r = parseInt(pieceEl.dataset.r);
-            const c = parseInt(pieceEl.dataset.c);
-            dragOrigin = { r, c };
+        function handleSquarePointerDown(e) {
+            if (e.button !== 0 || isBotThinking || isFlipping) return;
+            
+            const squareEl = e.currentTarget;
+            const r = parseInt(squareEl.dataset.r);
+            const c = parseInt(squareEl.dataset.c);
 
-            legalMoves = game.getLegalMoves(r, c);
-            if (legalMoves.length === 0) {
-                draggedPieceEl = null;
+            // 1. Click vào ô hợp lệ để di chuyển (Click-to-Move)
+            if (activePiecePos && legalMoves.some(m => m[0] === r && m[1] === c)) {
+                game.move(activePiecePos.r, activePiecePos.c, r, c);
+                activePiecePos = null;
+                legalMoves = [];
+                renderBoard();
+                triggerPostMove();
                 return;
             }
 
-            showHints(legalMoves);
+            // 2. Nếu click ra ngoài hoặc quân địch không hợp lệ -> Hủy chọn
+            const piece = game.board[r][c];
+            if (!piece || piece[0] !== game.turn || (gameMode !== 'pvp' && piece[0] === 'b')) {
+                if (activePiecePos) {
+                    activePiecePos = null;
+                    legalMoves = [];
+                    renderBoard();
+                }
+                return;
+            }
 
-            // Gắn vào body và chuyển thành absolute để đi theo chuột
+            // 3. Người chơi click vào quân của phe mình -> Cập nhật chọn quân
+            activePiecePos = { r, c };
+            legalMoves = game.getLegalMoves(r, c);
+            renderBoard(); // Hàm render sẽ tự đánh dấu highlight và hints
+
+            // 4. Bắt đầu Setup cho việc kéo thả (Phòng khi người dùng giữ chuột để kéo)
+            const newSquareEl = document.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
+            if (newSquareEl) {
+                const pieceEl = newSquareEl.querySelector('.piece');
+                if (pieceEl) {
+                    startDrag(e, pieceEl, r, c);
+                }
+            }
+        }
+
+        function startDrag(e, pieceEl, r, c) {
+            e.preventDefault();
+            draggedPieceEl = pieceEl;
+            dragOrigin = { r, c };
+
             const rect = pieceEl.getBoundingClientRect();
             shiftX = e.clientX - rect.left;
             shiftY = e.clientY - rect.top;
@@ -998,7 +1032,6 @@
         function handleDragMove(e) {
             moveAt(e.clientX, e.clientY);
             
-            // Tìm ô vuông bên dưới con trỏ chuột
             draggedPieceEl.style.display = 'none'; 
             const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
             draggedPieceEl.style.display = 'block';
@@ -1020,76 +1053,46 @@
             document.removeEventListener('pointerup', handleDragEnd);
 
             if (!draggedPieceEl) return;
-            clearHints();
-
-            // Lấy ô vuông điểm đến
+            
             draggedPieceEl.style.display = 'none';
             const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
             draggedPieceEl.style.display = 'block';
 
             const squareBelow = elemBelow ? elemBelow.closest('.square') : null;
-            let isValid = false;
+            let isValidMove = false;
 
             if (squareBelow && squareBelow.closest('.board')) {
                 const tr = parseInt(squareBelow.dataset.r);
                 const tc = parseInt(squareBelow.dataset.c);
 
-                // Nếu nước đi hợp lệ
+                // Nếu nhả chuột ngay tại ô ban đầu (Tức là chỉ Click chứ không kéo)
+                if (tr === dragOrigin.r && tc === dragOrigin.c) {
+                    draggedPieceEl.remove();
+                    draggedPieceEl = null;
+                    renderBoard(); // Khôi phục lại DOM nhưng vẫn giữ trạng thái Chọn
+                    return;
+                }
+
+                // Nếu thả vào ô hợp lệ
                 if (legalMoves.some(m => m[0] === tr && m[1] === tc)) {
                     game.move(dragOrigin.r, dragOrigin.c, tr, tc);
-                    isValid = true;
-                    if(draggedPieceEl) draggedPieceEl.remove(); 
+                    isValidMove = true;
+                    draggedPieceEl.remove(); 
                     draggedPieceEl = null; 
+                    activePiecePos = null; // Di chuyển xong thì hủy chọn
+                    legalMoves = [];
                     renderBoard(); 
 
-                    // Logic Tự động gọi Bot HOẶC Lật bàn cờ
-                    if (gameMode === 'pvp') {
-                        clearTimeout(autoFlipTimeout);
-                        autoFlipTimeout = setTimeout(() => {
-                            if (currentPerspective !== game.turn) {
-                                executeFlip();
-                            }
-                        }, 800); // Chờ 800ms để người chơi kịp nhìn nước đi rồi mới lật
-                    } else if (gameMode !== 'pvp' && game.turn === 'b') {
-                        setTimeout(triggerBotMove, 600); // Trễ 600ms
-                    }
+                    triggerPostMove();
                 }
             }
 
-            // Animation trả về vị trí cũ nếu đi không hợp lệ
-            if (!isValid) {
-                const originSquare = document.querySelector(`.square[data-r="${dragOrigin.r}"][data-c="${dragOrigin.c}"]`);
-                if (originSquare) {
-                    const rect = originSquare.getBoundingClientRect();
-                    draggedPieceEl.classList.add('snap-back');
-                    
-                    // Tính toán canh giữa ô vuông
-                    const targetLeft = rect.left + (rect.width - draggedPieceEl.offsetWidth) / 2;
-                    const targetTop = rect.top + (rect.height - draggedPieceEl.offsetHeight) / 2;
-                    
-                    draggedPieceEl.style.left = targetLeft + 'px';
-                    draggedPieceEl.style.top = targetTop + 'px';
-
-                    // Cache lại biến để tránh lỗi khi click nhanh quân cờ khác
-                    const pieceToSnap = draggedPieceEl;
-                    draggedPieceEl = null;
-
-                    // Chờ animation hoàn tất rồi dọn dẹp class
-                    setTimeout(() => {
-                        pieceToSnap.classList.remove('dragging', 'snap-back');
-                        // KHÔNG dùng cssText = '' vì sẽ xóa nhầm backgroundImage!
-                        pieceToSnap.style.width = '';
-                        pieceToSnap.style.height = '';
-                        pieceToSnap.style.position = '';
-                        pieceToSnap.style.left = '';
-                        pieceToSnap.style.top = '';
-                        originSquare.appendChild(pieceToSnap);
-                    }, 300); 
-                } else {
-                    renderBoard();
-                }
-            } else {
+            // Nếu kéo và thả sai chỗ
+            if (!isValidMove) {
+                draggedPieceEl.remove();
                 draggedPieceEl = null;
+                // Khôi phục quân cờ về vị trí cũ nhưng VẪN giữ nguyên trạng thái chọn
+                renderBoard();
             }
         }
 
